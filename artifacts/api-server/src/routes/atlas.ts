@@ -377,6 +377,48 @@ function getSampleResearchData() {
 }
 
 // ─── Stripe checkout ─────────────────────────────────────────────────────────
+// ─── Macro Intelligence ───────────────────────────────────────────────────────
+router.get("/macro", (_req, res) => {
+  res.json({
+    updatedAt: "2026-06-21T00:00:00Z",
+    fedFundsRate: 4.50,
+    yields: [
+      { label: "1M",  maturity: 0.083, rate: 4.48 },
+      { label: "3M",  maturity: 0.25,  rate: 4.42 },
+      { label: "6M",  maturity: 0.5,   rate: 4.35 },
+      { label: "1Y",  maturity: 1,     rate: 4.22 },
+      { label: "2Y",  maturity: 2,     rate: 4.18 },
+      { label: "3Y",  maturity: 3,     rate: 4.21 },
+      { label: "5Y",  maturity: 5,     rate: 4.26 },
+      { label: "7Y",  maturity: 7,     rate: 4.31 },
+      { label: "10Y", maturity: 10,    rate: 4.37 },
+      { label: "20Y", maturity: 20,    rate: 4.61 },
+      { label: "30Y", maturity: 30,    rate: 4.54 },
+    ],
+    inflation: { cpiYoY: 2.7, corePCE: 2.57, ppiYoY: 2.4 },
+    labor: { unemploymentRate: 4.1, nfpLastMonth: 139, participationRate: 62.5 },
+    growth: { gdpGrowthAnnualized: 2.1, gdpYoY: 2.3 },
+    sentiment: { vix: 17.8, dxy: 100.2, wtiCrude: 71.5, goldUsd: 3285 },
+    regime: {
+      label: "Late Expansion · Soft Landing Confirmed",
+      description: "The Federal Reserve achieved the coveted soft landing. GDP growth is positive but decelerating, inflation is on a clear downward path, and the labor market remains historically tight. The yield curve has emerged from inversion — a classic signal that the recession risk premium is repricing lower. Equity markets are pricing in a Goldilocks scenario: controlled inflation + resilient earnings. Key risks are a re-acceleration of services inflation and any deterioration in credit markets.",
+      cyclePct: 78,
+    },
+    assetClassOutlook: [
+      { name: "U.S. Large Cap Equities", signal: "bullish", note: "Earnings growth and multiple expansion supported by AI productivity tailwinds and stable consumer spending. Watch EPS revisions." },
+      { name: "Investment Grade Bonds", signal: "bullish", note: "With the Fed on hold and rate cuts priced in, duration offers positive carry and capital appreciation optionality." },
+      { name: "High Yield Credit", signal: "neutral", note: "Spreads are tight (~310 bps over Treasuries). Default rates rising modestly. Carry is positive but upside is capped." },
+      { name: "International Developed (EAFE)", signal: "neutral", note: "European rate cuts are ahead of the Fed. Valuation discount is attractive but currency and political risk weigh." },
+      { name: "Emerging Markets", signal: "neutral", note: "Dollar strength is a headwind. China stimulus remains insufficient. Selective opportunities in India and Mexico." },
+      { name: "Commodities (Energy)", signal: "bearish", note: "OPEC+ production policy is fragile. Demand growth decelerating with China slowdown. WTI likely range-bound $65–$80." },
+      { name: "Gold", signal: "bullish", note: "Central bank demand + geopolitical risk premium + real rate compression scenario all supportive. Strong $3,200+ floor." },
+      { name: "REITs", signal: "neutral", note: "Rate-sensitive but fundamentals are stabilizing. Office still challenged; industrial and data center REITs outperform." },
+      { name: "Cash & Short-Term Bonds", signal: "neutral", note: "4%+ yield is competitive. Opportunity cost of holding cash will increase if rate cuts accelerate." },
+      { name: "Small Cap Equities", signal: "neutral", note: "Higher floating-rate debt burden is a drag, but cuts would be a significant catalyst. Binary risk/reward." },
+    ],
+  });
+});
+
 router.post("/stripe/checkout", async (req, res) => {
   if (!process.env.STRIPE_SECRET_KEY) return res.status(503).json({ error: "Stripe not configured" });
   if (!supabaseConfigured()) return res.status(503).json({ error: "Auth not configured" });

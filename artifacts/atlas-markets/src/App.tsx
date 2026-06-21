@@ -11,6 +11,8 @@ import IpoPage from "@/pages/IpoPage";
 import ReviewsPage from "@/pages/ReviewsPage";
 import PricingPage from "@/pages/PricingPage";
 import LoginPage from "@/pages/LoginPage";
+import PortfolioPage from "@/pages/PortfolioPage";
+import MacroPage from "@/pages/MacroPage";
 import { useState, useEffect } from "react";
 import { apiFetch } from "@/lib/apiFetch";
 
@@ -71,6 +73,8 @@ export default function App() {
             <Route path="/calendar" component={CalendarPage} />
             <Route path="/ipo" component={IpoPage} />
             <Route path="/reviews" component={ReviewsPage} />
+            <Route path="/portfolio" component={PortfolioPage} />
+            <Route path="/macro" component={MacroPage} />
             <Route><Redirect to="/" /></Route>
           </Switch>
         </Shell>

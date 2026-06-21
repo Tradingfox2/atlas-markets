@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useMemo, useState, useEffect } from "react";
 import { Link } from "wouter";
 import {
   BarChart, Bar, Cell, XAxis, YAxis, Tooltip,
@@ -8,6 +8,7 @@ import Topbar from "@/components/layout/Topbar";
 import Pill from "@/components/ui/Pill";
 import TickerAvatar from "@/components/ui/TickerAvatar";
 import { useTier } from "@/context/TierContext";
+import { getPositions, calcSummary } from "@/lib/portfolio";
 
 export interface Quote {
   symbol: string;
@@ -199,6 +200,12 @@ export default function DashboardPage({ data }: { data: DashboardData }) {
   const { tier } = useTier();
   const hasData = data.configured && (data.hot.length > 0 || data.losers.length > 0);
 
+  const [portfolioSummary, setPortfolioSummary] = useState<ReturnType<typeof calcSummary> | null>(null);
+  useEffect(() => {
+    const pos = getPositions();
+    if (pos.length > 0) setPortfolioSummary(calcSummary(pos, {}));
+  }, []);
+
   // ── computed metrics ────────────────────────────────────────────────────────
   const metrics = useMemo(() => {
     const gainers = data.hot ?? [];
@@ -302,6 +309,27 @@ export default function DashboardPage({ data }: { data: DashboardData }) {
               </div>
             ))}
           </div>
+        )}
+
+        {/* ── Portfolio snapshot ──────────────────────────────────────────── */}
+        {portfolioSummary && portfolioSummary.positionCount > 0 && (
+          <Link href="/portfolio" style={{ textDecoration: "none", color: "inherit" }}>
+            <div style={{ background: "var(--panel)", border: "1px solid var(--line)", borderLeft: "3px solid var(--teal)", borderRadius: "var(--radius)", padding: "12px 16px", display: "flex", gap: 24, flexWrap: "wrap", alignItems: "center", cursor: "pointer" }}>
+              <div style={{ fontSize: 11, fontWeight: 700, color: "var(--teal)", textTransform: "uppercase", letterSpacing: "0.6px", whiteSpace: "nowrap" }}>My Portfolio</div>
+              {[
+                { label: "Value", value: portfolioSummary.totalValue >= 1000 ? `$${(portfolioSummary.totalValue / 1000).toFixed(1)}k` : `$${portfolioSummary.totalValue.toFixed(0)}` },
+                { label: "P&L", value: `${portfolioSummary.totalPnL >= 0 ? "+" : ""}${portfolioSummary.totalPnLPct.toFixed(2)}%`, color: portfolioSummary.totalPnL >= 0 ? "var(--teal2)" : "var(--red)" },
+                { label: "Positions", value: String(portfolioSummary.positionCount) },
+                { label: "Diversification", value: `${portfolioSummary.diversificationScore}/100` },
+              ].map((s) => (
+                <div key={s.label} style={{ display: "flex", gap: 6, alignItems: "baseline" }}>
+                  <span style={{ fontSize: 11, color: "var(--muted)" }}>{s.label}</span>
+                  <span style={{ fontSize: 14, fontWeight: 700, color: s.color ?? "var(--txt)" }}>{s.value}</span>
+                </div>
+              ))}
+              <span style={{ fontSize: 11, color: "var(--muted)", marginLeft: "auto" }}>View portfolio →</span>
+            </div>
+          </Link>
         )}
 
         {/* ── No data state ───────────────────────────────────────────────── */}

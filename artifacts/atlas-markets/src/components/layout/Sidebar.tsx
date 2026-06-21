@@ -2,6 +2,8 @@ import { Link, useLocation } from "wouter";
 
 const nav = [
   { href: "/", label: "Dashboard", icon: "⊞" },
+  { href: "/portfolio", label: "Portfolio", icon: "◑" },
+  { href: "/macro", label: "Macro Intel", icon: "◉" },
   { href: "/asset", label: "Asset Analysis", icon: "◎" },
   { href: "/research", label: "Quant Research", icon: "Σ" },
   { href: "/insights", label: "Insights", icon: "◫" },

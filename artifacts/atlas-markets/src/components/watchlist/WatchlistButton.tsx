@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useLocation } from "wouter";
+import { apiFetch } from "@/lib/apiFetch";
 
 export default function WatchlistButton({ ticker }: { ticker: string }) {
   const [, navigate] = useLocation();
@@ -10,7 +11,7 @@ export default function WatchlistButton({ ticker }: { ticker: string }) {
   useEffect(() => {
     let active = true;
     setError(false);
-    fetch("/api/watchlist")
+    apiFetch("/api/watchlist")
       .then((r) => {
         if (!r.ok) throw new Error();
         return r.json();
@@ -27,8 +28,8 @@ export default function WatchlistButton({ ticker }: { ticker: string }) {
     setError(false);
     try {
       const res = inList
-        ? await fetch(`/api/watchlist?ticker=${encodeURIComponent(ticker)}`, { method: "DELETE" })
-        : await fetch("/api/watchlist", {
+        ? await apiFetch(`/api/watchlist?ticker=${encodeURIComponent(ticker)}`, { method: "DELETE" })
+        : await apiFetch("/api/watchlist", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ ticker }),

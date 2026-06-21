@@ -331,7 +331,8 @@ router.post("/stripe/checkout", async (req, res) => {
 
   try {
     const Stripe = await import("stripe");
-    const stripe = new Stripe.default(process.env.STRIPE_SECRET_KEY, { apiVersion: "2025-05-28.basil" });
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const stripe = new Stripe.default(process.env.STRIPE_SECRET_KEY, { apiVersion: "2025-05-28.basil" as any });
     const session = await stripe.checkout.sessions.create({
       mode: "subscription",
       line_items: [{ price, quantity: 1 }],

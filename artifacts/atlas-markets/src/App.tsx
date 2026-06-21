@@ -12,6 +12,7 @@ import ReviewsPage from "@/pages/ReviewsPage";
 import PricingPage from "@/pages/PricingPage";
 import LoginPage from "@/pages/LoginPage";
 import { useState, useEffect } from "react";
+import { apiFetch } from "@/lib/apiFetch";
 
 interface DashboardData {
   configured: boolean;
@@ -28,7 +29,7 @@ function DashboardRoute() {
   });
 
   useEffect(() => {
-    fetch("/api/dashboard")
+    apiFetch("/api/dashboard")
       .then((r) => r.ok ? r.json() : null)
       .then((d) => { if (d) setData(d); })
       .catch(() => {});

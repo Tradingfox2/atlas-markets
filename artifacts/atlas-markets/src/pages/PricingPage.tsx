@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Link, useLocation } from "wouter";
+import { apiFetch } from "@/lib/apiFetch";
 
 const plans = [
   {
@@ -37,7 +38,7 @@ export default function PricingPage() {
     setBusy(tier);
     setError(null);
     try {
-      const res = await fetch("/api/stripe/checkout", {
+      const res = await apiFetch("/api/stripe/checkout", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ tier }),

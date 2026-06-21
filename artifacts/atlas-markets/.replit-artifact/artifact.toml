@@ -1,0 +1,31 @@
+kind = "web"
+previewPath = "/"
+title = "Atlas Markets"
+version = "1.0.0"
+id = "artifacts/atlas-markets"
+router = "path"
+
+[[integratedSkills]]
+name = "react-vite"
+version = "1.0.0"
+
+[[services]]
+name = "web"
+paths = [ "/" ]
+localPort = 24882
+
+[services.development]
+run = "pnpm --filter @workspace/atlas-markets run dev"
+
+[services.production]
+build = [ "pnpm", "--filter", "@workspace/atlas-markets", "run", "build" ]
+publicDir = "artifacts/atlas-markets/dist/public"
+serve = "static"
+
+[[services.production.rewrites]]
+from = "/*"
+to = "/index.html"
+
+[services.env]
+PORT = "24882"
+BASE_PATH = "/"

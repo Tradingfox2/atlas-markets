@@ -1,0 +1,350 @@
+import { Router } from "express";
+import {
+  fmpConfigured, getQuote, getQuotes, getIndexQuotes, getBiggestGainers, getMostActive,
+  getDailyCloses, getEarningsCalendar, getIposCalendar
+} from "../lib/fmp";
+import { getFundamentalScore } from "../lib/scoring";
+import { getUserFromAuthHeader, supabaseConfigured, createSupabaseAdmin } from "../lib/supabase";
+
+const router = Router();
+
+const INDEX_SYMBOLS = ["^GSPC", "^IXIC", "^DJI", "^VIX"];
+
+function cleanTicker(raw: unknown): string {
+  return String(raw ?? "").toUpperCase().replace(/[^A-Z0-9.]/g, "").slice(0, 10);
+}
+
+function isoDate(d: Date): string {
+  return d.toISOString().split("T")[0];
+}
+
+function addDays(d: Date, n: number): Date {
+  const r = new Date(d);
+  r.setDate(r.getDate() + n);
+  return r;
+}
+
+// ─── Dashboard ───────────────────────────────────────────────────────────────
+router.get("/dashboard", async (req, res) => {
+  if (!fmpConfigured()) {
+    return res.json({ configured: false, indices: [], hot: [], active: [], watchlist: [], watchlistSource: "default" });
+  }
+
+  const [indices, gainers, active] = await Promise.all([
+    getIndexQuotes(INDEX_SYMBOLS),
+    getBiggestGainers(),
+    getMostActive(),
+  ]);
+
+  let watchlist: typeof active = [];
+  let watchlistSource: "user" | "default" = "default";
+
+  if (supabaseConfigured()) {
+    try {
+      const user = await getUserFromAuthHeader(req.headers.authorization);
+      if (user) {
+        const supabase = createSupabaseAdmin();
+        const { data: rows } = await supabase.from("watchlists").select("ticker").eq("user_id", user.id).limit(8);
+        const tickers = (rows ?? []).map((x: { ticker: string }) => x.ticker);
+        if (tickers.length) {
+          watchlist = await getQuotes(tickers);
+          watchlistSource = "user";
+        }
+      }
+    } catch { /* fall through */ }
+  }
+
+  if (watchlist.length === 0) {
+    watchlist = active.slice(0, 6);
+    watchlistSource = "default";
+  }
+
+  return res.json({ configured: true, indices, hot: gainers.slice(0, 6), active, watchlist, watchlistSource });
+});
+
+// ─── Quote ───────────────────────────────────────────────────────────────────
+router.get("/quote/:ticker", async (req, res) => {
+  const ticker = cleanTicker(req.params.ticker);
+  if (!ticker) return res.status(400).json({ error: "Invalid ticker" });
+  if (!fmpConfigured()) return res.status(503).json({ error: "FMP_API_KEY not configured" });
+  const quote = await getQuote(ticker);
+  if (!quote) return res.status(404).json({ error: "Ticker not found" });
+  return res.json(quote);
+});
+
+// ─── Score ───────────────────────────────────────────────────────────────────
+router.get("/score/:ticker", async (req, res) => {
+  const ticker = cleanTicker(req.params.ticker);
+  if (!ticker) return res.status(400).json({ error: "Invalid ticker" });
+  if (!fmpConfigured()) return res.status(503).json({ error: "FMP_API_KEY not configured" });
+  const score = await getFundamentalScore(ticker);
+  if (!score) return res.status(404).json({ error: "No fundamental data" });
+  return res.json({ score, history: [] });
+});
+
+// ─── Closes ──────────────────────────────────────────────────────────────────
+router.get("/closes/:ticker", async (req, res) => {
+  const ticker = cleanTicker(req.params.ticker);
+  if (!ticker) return res.status(400).json({ error: "Invalid ticker" });
+  if (!fmpConfigured()) return res.status(503).json({ error: "FMP_API_KEY not configured" });
+  const to = new Date();
+  const from = addDays(to, -120);
+  const closes = await getDailyCloses(ticker, isoDate(from), isoDate(to));
+  return res.json({ closes: closes.map((c) => c.close) });
+});
+
+// ─── Analysis (AI) ───────────────────────────────────────────────────────────
+router.get("/analysis/:ticker", async (req, res) => {
+  const ticker = cleanTicker(req.params.ticker);
+  if (!ticker) return res.status(400).json({ error: "Invalid ticker" });
+  if (!process.env.ANTHROPIC_API_KEY) return res.status(503).json({ error: "ANTHROPIC_API_KEY not configured" });
+  if (!fmpConfigured()) return res.status(503).json({ error: "FMP_API_KEY not configured" });
+
+  try {
+    const [quote, score] = await Promise.all([getQuote(ticker), getFundamentalScore(ticker)]);
+    const scoreText = score
+      ? `Composite: ${score.composite}/100 (${score.label}). Pillars: ${score.pillars.map((p) => `${p.name} ${p.score}`).join(", ")}.`
+      : "No fundamental score available.";
+    const priceText = quote ? `Current price: $${quote.price.toFixed(2)} (${quote.changePct >= 0 ? "+" : ""}${quote.changePct.toFixed(2)}% today).` : "";
+
+    const prompt = `You are an educational financial analyst. Analyse ${ticker} for a retail investor.
+
+Data: ${priceText} ${scoreText}
+
+Reply with a JSON object with exactly these keys:
+- summary: 2-3 sentence overview
+- strengths: key strengths in one sentence
+- risks: key risks in one sentence
+- disclaimer: "Educational only. Not investment advice."
+
+Respond with valid JSON only. No markdown.`;
+
+    const response = await fetch("https://api.anthropic.com/v1/messages", {
+      method: "POST",
+      headers: {
+        "x-api-key": process.env.ANTHROPIC_API_KEY,
+        "anthropic-version": "2023-06-01",
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({
+        model: "claude-3-haiku-20240307",
+        max_tokens: 512,
+        messages: [{ role: "user", content: prompt }],
+      }),
+      signal: AbortSignal.timeout(30000),
+    });
+
+    if (!response.ok) throw new Error(`Anthropic API error ${response.status}`);
+    const data = await response.json() as { content: { text: string }[] };
+    const text = data.content[0]?.text ?? "{}";
+    const cleaned = text.replace(/```json\n?/g, "").replace(/```\n?/g, "").trim();
+    const result = JSON.parse(cleaned);
+    return res.json(result);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Analysis failed";
+    return res.status(500).json({ error: message });
+  }
+});
+
+// ─── Watchlist ────────────────────────────────────────────────────────────────
+router.get("/watchlist", async (req, res) => {
+  if (!supabaseConfigured()) return res.json({ tickers: [] });
+  const user = await getUserFromAuthHeader(req.headers.authorization);
+  if (!user) return res.json({ tickers: [] });
+  const supabase = createSupabaseAdmin();
+  const { data } = await supabase.from("watchlists").select("ticker").eq("user_id", user.id).order("created_at", { ascending: false });
+  return res.json({ tickers: (data ?? []).map((r: { ticker: string }) => r.ticker) });
+});
+
+router.post("/watchlist", async (req, res) => {
+  if (!supabaseConfigured()) return res.status(503).json({ error: "Auth not configured" });
+  const user = await getUserFromAuthHeader(req.headers.authorization);
+  if (!user) return res.status(401).json({ error: "Not signed in" });
+  const ticker = cleanTicker(req.body?.ticker);
+  if (!ticker) return res.status(400).json({ error: "Invalid ticker" });
+  const supabase = createSupabaseAdmin();
+  const { error } = await supabase.from("watchlists").insert({ user_id: user.id, ticker });
+  if (error && !/duplicate|unique/i.test(error.message)) return res.status(500).json({ error: error.message });
+  return res.json({ ok: true, ticker });
+});
+
+router.delete("/watchlist", async (req, res) => {
+  if (!supabaseConfigured()) return res.status(503).json({ error: "Auth not configured" });
+  const user = await getUserFromAuthHeader(req.headers.authorization);
+  if (!user) return res.status(401).json({ error: "Not signed in" });
+  const ticker = cleanTicker(req.query.ticker);
+  if (!ticker) return res.status(400).json({ error: "Invalid ticker" });
+  const supabase = createSupabaseAdmin();
+  const { error } = await supabase.from("watchlists").delete().eq("user_id", user.id).eq("ticker", ticker);
+  if (error) return res.status(500).json({ error: error.message });
+  return res.json({ ok: true, ticker });
+});
+
+// ─── Discover ─────────────────────────────────────────────────────────────────
+router.get("/discover", async (_req, res) => {
+  if (!fmpConfigured()) return res.json({ configured: false, items: [], scoredCount: 0 });
+  const [gainers, active] = await Promise.all([getBiggestGainers(), getMostActive()]);
+  const seen = new Set<string>();
+  const candidates = [...gainers.map((q) => ({ quote: q, source: "gainer" as const })), ...active.map((q) => ({ quote: q, source: "active" as const }))]
+    .filter(({ quote }) => { if (seen.has(quote.symbol)) return false; seen.add(quote.symbol); return true; })
+    .slice(0, 30);
+
+  const scored = await Promise.all(candidates.map(async ({ quote, source }) => {
+    const score = await getFundamentalScore(quote.symbol).catch(() => null);
+    const label = score ? (score.composite >= 75 ? "Strong" : score.composite >= 60 ? "Good" : score.composite >= 45 ? "Fair" : "Stretched") : null;
+    return { quote, source, score: score?.composite ?? null, label };
+  }));
+
+  const scoredCount = scored.filter((s) => s.score !== null).length;
+  return res.json({ configured: true, items: scored, scoredCount });
+});
+
+// ─── Screener ─────────────────────────────────────────────────────────────────
+router.get("/screener", async (_req, res) => {
+  if (!fmpConfigured()) return res.json({ configured: false, rows: [] });
+  const [gainers, active] = await Promise.all([getBiggestGainers(), getMostActive()]);
+  const seen = new Set<string>();
+  const candidates = [...gainers, ...active].filter((q) => { if (seen.has(q.symbol)) return false; seen.add(q.symbol); return true; }).slice(0, 40);
+
+  const rows = (await Promise.all(candidates.map(async (q) => {
+    const score = await getFundamentalScore(q.symbol).catch(() => null);
+    if (!score) return null;
+    const pe = score.ratios.priceToEarningsRatioTTM ?? null;
+    const netMargin = score.ratios.netProfitMarginTTM ?? null;
+    return { ticker: q.symbol, name: q.name, price: q.price, changePct: q.changePct, composite: score.composite, label: score.label, pe: Number.isFinite(pe) && pe > 0 ? pe : null, netMargin: Number.isFinite(netMargin) ? netMargin : null };
+  }))).filter(Boolean);
+
+  return res.json({ configured: true, rows });
+});
+
+// ─── Insights ─────────────────────────────────────────────────────────────────
+router.get("/insights", async (_req, res) => {
+  if (!fmpConfigured()) return res.json({ configured: false, source: "", rows: [], moat: { snapshots: 0, tickers: 0, since: null } });
+  const active = await getMostActive();
+  const candidates = active.slice(0, 20);
+  const rows = (await Promise.all(candidates.map(async (q) => {
+    const score = await getFundamentalScore(q.symbol).catch(() => null);
+    if (!score) return null;
+    const pillars: Record<string, number> = {};
+    for (const p of score.pillars) pillars[p.name] = p.score;
+    return { ticker: q.symbol, composite: score.composite, pillars };
+  }))).filter(Boolean);
+
+  return res.json({ configured: true, source: "most-active", rows, moat: { snapshots: rows.length, tickers: rows.length, since: null } });
+});
+
+// ─── Calendar ─────────────────────────────────────────────────────────────────
+router.get("/calendar", async (_req, res) => {
+  if (!fmpConfigured()) return res.json({ configured: false, rangeFrom: "", rangeTo: "", earnings: [], ipos: [] });
+  const from = new Date();
+  const to = addDays(from, 30);
+  const [earnings, ipos] = await Promise.all([getEarningsCalendar(isoDate(from), isoDate(to)), getIposCalendar(isoDate(from), isoDate(to))]);
+  return res.json({ configured: true, rangeFrom: isoDate(from), rangeTo: isoDate(to), earnings: earnings.slice(0, 50), ipos: ipos.slice(0, 30) });
+});
+
+// ─── IPOs ─────────────────────────────────────────────────────────────────────
+router.get("/ipos", async (_req, res) => {
+  if (!fmpConfigured()) return res.json({ configured: false, ipos: [] });
+  const from = new Date();
+  const to = addDays(from, 60);
+  const ipos = await getIposCalendar(isoDate(from), isoDate(to));
+  return res.json({ configured: true, ipos: ipos.slice(0, 40) });
+});
+
+// ─── Reviews ─────────────────────────────────────────────────────────────────
+router.get("/reviews", async (_req, res) => {
+  if (!fmpConfigured()) return res.json({ configured: false, date: isoDate(new Date()), indices: [], activeTotal: 0, activeAdvancing: 0, topGainer: null, mostActiveLeader: null });
+  const [indices, gainers, active] = await Promise.all([getIndexQuotes(INDEX_SYMBOLS), getBiggestGainers(), getMostActive()]);
+  const activeAdvancing = active.filter((q) => q.changePct > 0).length;
+  const topGainer = gainers[0] ?? null;
+  const mostActiveLeader = [...active].sort((a, b) => b.changePct - a.changePct)[0] ?? null;
+  return res.json({ configured: true, date: isoDate(new Date()), indices, activeTotal: active.length, activeAdvancing, topGainer, mostActiveLeader });
+});
+
+// ─── Research ─────────────────────────────────────────────────────────────────
+router.get("/research", async (_req, res) => {
+  if (!fmpConfigured()) {
+    return res.json(getSampleResearchData());
+  }
+  try {
+    const tickers = ["AAPL", "MSFT", "GOOGL", "AMZN", "NVDA"];
+    const today = new Date();
+    const from = addDays(today, -1095);
+    const closes = await Promise.all(tickers.map((t) => getDailyCloses(t, isoDate(from), isoDate(today))));
+
+    const assets = tickers.map((ticker, i) => {
+      const closeSeries = closes[i];
+      const monthlyReturns: number[] = [];
+      for (let j = 22; j < closeSeries.length; j += 22) {
+        const prev = closeSeries[j - 22]?.close;
+        const curr = closeSeries[j]?.close;
+        if (prev && curr && prev > 0) monthlyReturns.push((curr - prev) / prev);
+      }
+      return { ticker, name: ticker, monthlyReturns, benchmark: ticker === "AAPL", price: closeSeries[closeSeries.length - 1]?.close };
+    }).filter((a) => a.monthlyReturns.length >= 12);
+
+    if (assets.length < 2) return res.json(getSampleResearchData());
+
+    return res.json({ assets, periodsPerYear: 12, riskFreeAnnual: 0.045, source: "fmp", asOf: isoDate(today) });
+  } catch {
+    return res.json(getSampleResearchData());
+  }
+});
+
+function getSampleResearchData() {
+  function synth(seed: number, n: number): number[] {
+    let s = seed; const out: number[] = [];
+    for (let i = 0; i < n; i++) {
+      s = (s * 1664525 + 1013904223) & 0xffffffff;
+      out.push(((s >>> 16) / 65536 - 0.5) * 0.12 + 0.008);
+    }
+    return out;
+  }
+  const today = new Date().toISOString().split("T")[0];
+  return {
+    assets: [
+      { ticker: "AAPL", name: "Apple", monthlyReturns: synth(1, 36), benchmark: true },
+      { ticker: "MSFT", name: "Microsoft", monthlyReturns: synth(2, 36) },
+      { ticker: "GOOGL", name: "Alphabet", monthlyReturns: synth(3, 36) },
+      { ticker: "AMZN", name: "Amazon", monthlyReturns: synth(4, 36) },
+    ],
+    periodsPerYear: 12, riskFreeAnnual: 0.045, source: "sample", asOf: today,
+  };
+}
+
+// ─── Stripe checkout ─────────────────────────────────────────────────────────
+router.post("/stripe/checkout", async (req, res) => {
+  if (!process.env.STRIPE_SECRET_KEY) return res.status(503).json({ error: "Stripe not configured" });
+  if (!supabaseConfigured()) return res.status(503).json({ error: "Auth not configured" });
+  const user = await getUserFromAuthHeader(req.headers.authorization);
+  if (!user) return res.status(401).json({ error: "Not signed in" });
+
+  const { tier } = req.body ?? {};
+  if (tier !== 2 && tier !== 3) return res.status(400).json({ error: "Invalid tier" });
+
+  const PRICE_BY_TIER: Record<number, string | undefined> = {
+    2: process.env.STRIPE_PRICE_TIER2,
+    3: process.env.STRIPE_PRICE_TIER3,
+  };
+  const price = PRICE_BY_TIER[tier];
+  if (!price) return res.status(503).json({ error: "Stripe price not configured for this tier" });
+
+  try {
+    const Stripe = await import("stripe");
+    const stripe = new Stripe.default(process.env.STRIPE_SECRET_KEY, { apiVersion: "2025-05-28.basil" });
+    const session = await stripe.checkout.sessions.create({
+      mode: "subscription",
+      line_items: [{ price, quantity: 1 }],
+      client_reference_id: user.id,
+      metadata: { supabase_user_id: user.id, tier: String(tier) },
+      subscription_data: { metadata: { supabase_user_id: user.id } },
+      success_url: `${req.headers.origin ?? ""}/?upgraded=1`,
+      cancel_url: `${req.headers.origin ?? ""}/pricing?canceled=1`,
+    });
+    return res.json({ url: session.url });
+  } catch (err) {
+    return res.status(500).json({ error: err instanceof Error ? err.message : "Checkout failed" });
+  }
+});
+
+export default router;

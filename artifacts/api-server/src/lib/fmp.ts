@@ -16,7 +16,14 @@ async function fmp<T>(path: string, params: Record<string, string | number>): Pr
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
       const res = await fetch(url, { signal: AbortSignal.timeout(8000) });
-      if (res.ok) return (await res.json()) as T;
+      if (res.ok) {
+        const json = await res.json();
+        // FMP returns HTTP 200 with an error object for plan-restricted endpoints
+        if (json && typeof json === "object" && !Array.isArray(json) && ("Error Message" in json || "error" in json)) {
+          return null;
+        }
+        return json as T;
+      }
       if (res.status === 429 || res.status >= 500) {
         if (attempt === 0) { await new Promise((r) => setTimeout(r, 1000)); continue; }
       }
@@ -79,6 +86,12 @@ export async function getIndexQuotes(symbols: string[]): Promise<Quote[]> {
 
 export async function getBiggestGainers(): Promise<Quote[]> {
   const data = await fmp<unknown[]>("biggest-gainers", {});
+  if (!Array.isArray(data)) return [];
+  return data.map((r) => normalizeQuote(r as Record<string, unknown>)).filter((q): q is Quote => q !== null);
+}
+
+export async function getBiggestLosers(): Promise<Quote[]> {
+  const data = await fmp<unknown[]>("biggest-losers", {});
   if (!Array.isArray(data)) return [];
   return data.map((r) => normalizeQuote(r as Record<string, unknown>)).filter((q): q is Quote => q !== null);
 }

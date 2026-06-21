@@ -1,6 +1,6 @@
 import { Router } from "express";
 import {
-  fmpConfigured, getQuote, getQuotes, getIndexQuotes, getBiggestGainers, getMostActive,
+  fmpConfigured, getQuote, getQuotes, getIndexQuotes, getBiggestGainers, getBiggestLosers, getMostActive,
   getDailyCloses, getEarningsCalendar, getIposCalendar
 } from "../lib/fmp";
 import { getFundamentalScore } from "../lib/scoring";
@@ -27,17 +27,18 @@ function addDays(d: Date, n: number): Date {
 // ─── Dashboard ───────────────────────────────────────────────────────────────
 router.get("/dashboard", async (req, res) => {
   if (!fmpConfigured()) {
-    return res.json({ configured: false, indices: [], hot: [], active: [], watchlist: [], watchlistSource: "default" });
+    return res.json({ configured: false, indices: [], hot: [], losers: [], active: [], watchlist: [], watchlistSource: "default" });
   }
 
-  const [indices, gainers, active] = await Promise.all([
+  const [indices, gainers, losers, active] = await Promise.all([
     getIndexQuotes(INDEX_SYMBOLS),
     getBiggestGainers(),
+    getBiggestLosers(),
     getMostActive(),
   ]);
 
-  let watchlist: typeof active = [];
-  let watchlistSource: "user" | "default" = "default";
+  let watchlist: typeof gainers = [];
+  let watchlistSource: "user" | "losers" | "default" = "default";
 
   if (supabaseConfigured()) {
     try {
@@ -55,11 +56,19 @@ router.get("/dashboard", async (req, res) => {
   }
 
   if (watchlist.length === 0) {
-    watchlist = active.slice(0, 6);
-    watchlistSource = "default";
+    if (losers.length > 0) {
+      watchlist = losers.slice(0, 6);
+      watchlistSource = "losers";
+    } else if (active.length > 0) {
+      watchlist = active.slice(0, 6);
+      watchlistSource = "default";
+    } else {
+      watchlist = gainers.slice(3, 9);
+      watchlistSource = "default";
+    }
   }
 
-  return res.json({ configured: true, indices, hot: gainers.slice(0, 6), active, watchlist, watchlistSource });
+  return res.json({ configured: true, indices, hot: gainers.slice(0, 6), losers: losers.slice(0, 6), active, watchlist, watchlistSource });
 });
 
 // ─── Quote ───────────────────────────────────────────────────────────────────

@@ -18,14 +18,15 @@ interface DashboardData {
   configured: boolean;
   indices: unknown[];
   hot: unknown[];
+  losers: unknown[];
   active: unknown[];
   watchlist: unknown[];
-  watchlistSource: "user" | "default";
+  watchlistSource: "user" | "losers" | "default";
 }
 
 function DashboardRoute() {
   const [data, setData] = useState<DashboardData>({
-    configured: false, indices: [], hot: [], active: [], watchlist: [], watchlistSource: "default",
+    configured: false, indices: [], hot: [], losers: [], active: [], watchlist: [], watchlistSource: "default",
   });
 
   useEffect(() => {

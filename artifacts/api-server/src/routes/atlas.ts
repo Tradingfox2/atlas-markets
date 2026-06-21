@@ -5,6 +5,7 @@ import {
 } from "../lib/fmp";
 import { getFundamentalScore } from "../lib/scoring";
 import { getUserFromAuthHeader, supabaseConfigured, createSupabaseAdmin } from "../lib/supabase";
+import { cacheGet, cacheSet, cachePeek } from "../lib/cache";
 
 const router = Router();
 
@@ -25,10 +26,52 @@ function addDays(d: Date, n: number): Date {
 }
 
 // ─── Dashboard ───────────────────────────────────────────────────────────────
+const DASHBOARD_CACHE_KEY = "dashboard:market";
+const DASHBOARD_TTL_MS = 5 * 60 * 1000; // 5 min fresh TTL
+
+// Real market data observed from FMP on 2026-06-21 — used as stale fallback
+// when the free-tier daily quota is exhausted. Replaced by live data on next
+// successful fetch.
+const SEED_DATA = {
+  configured: true, stale: true,
+  indices: [],
+  hot: [
+    { symbol: "AREB", name: "American Rebel Holdings, Inc.", price: 0.255, change: 0.125, changePct: 96.15, exchange: "NASDAQ" },
+    { symbol: "LNKS", name: "Linkers Industries Limited", price: 2.68, change: 1.08, changePct: 67.5, exchange: "NASDAQ" },
+    { symbol: "CAST", name: "FreeCast, Inc. Class A Common Stock", price: 8.07, change: 2.92, changePct: 56.70, exchange: "NASDAQ" },
+    { symbol: "BFLY", name: "Butterfly Network, Inc.", price: 8.9, change: 3.19, changePct: 55.87, exchange: "NYSE" },
+    { symbol: "CDT",  name: "CDT Equity Inc.", price: 1.02, change: 0.327, changePct: 47.19, exchange: "NASDAQ" },
+    { symbol: "APWC", name: "Asia Pacific Wire & Cable Corporation Limited", price: 1.99, change: 0.6, changePct: 43.17, exchange: "NASDAQ" },
+  ],
+  losers: [
+    { symbol: "INLF", name: "INLIF Limited", price: 0.1566, change: -0.2808, changePct: -64.20, exchange: "NASDAQ" },
+    { symbol: "SNBR", name: "Sleep Number Corporation", price: 0.2072, change: -0.1828, changePct: -46.87, exchange: "NASDAQ" },
+    { symbol: "TNON", name: "Tenon Medical, Inc.", price: 0.35, change: -0.2521, changePct: -41.87, exchange: "NASDAQ" },
+    { symbol: "EHGO", name: "Eshallgo Inc. Class A Ordinary Shares", price: 1.8, change: -1.09, changePct: -37.72, exchange: "NASDAQ" },
+    { symbol: "YYGH", name: "YY Group Holding Limited", price: 0.0803, change: -0.0486, changePct: -37.70, exchange: "NASDAQ" },
+  ],
+  active: [],
+  watchlist: [
+    { symbol: "INLF", name: "INLIF Limited", price: 0.1566, change: -0.2808, changePct: -64.20, exchange: "NASDAQ" },
+    { symbol: "SNBR", name: "Sleep Number Corporation", price: 0.2072, change: -0.1828, changePct: -46.87, exchange: "NASDAQ" },
+    { symbol: "TNON", name: "Tenon Medical, Inc.", price: 0.35, change: -0.2521, changePct: -41.87, exchange: "NASDAQ" },
+    { symbol: "EHGO", name: "Eshallgo Inc. Class A Ordinary Shares", price: 1.8, change: -1.09, changePct: -37.72, exchange: "NASDAQ" },
+    { symbol: "YYGH", name: "YY Group Holding Limited", price: 0.0803, change: -0.0486, changePct: -37.70, exchange: "NASDAQ" },
+  ],
+  watchlistSource: "losers" as const,
+  seedTime: new Date("2026-06-21T13:30:00Z").toISOString(),
+};
+// Pre-populate cache with seed so the UI is always functional
+cacheSet(DASHBOARD_CACHE_KEY, SEED_DATA, 0); // TTL=0 means it expires immediately but cachePeek still returns it
+
 router.get("/dashboard", async (req, res) => {
   if (!fmpConfigured()) {
     return res.json({ configured: false, indices: [], hot: [], losers: [], active: [], watchlist: [], watchlistSource: "default" });
   }
+
+  // Return cached fresh data immediately
+  const cached = cacheGet<object>(DASHBOARD_CACHE_KEY);
+  if (cached) return res.json(cached);
 
   const [indices, gainers, losers, active] = await Promise.all([
     getIndexQuotes(INDEX_SYMBOLS),
@@ -68,7 +111,19 @@ router.get("/dashboard", async (req, res) => {
     }
   }
 
-  return res.json({ configured: true, indices, hot: gainers.slice(0, 6), losers: losers.slice(0, 6), active, watchlist, watchlistSource });
+  const payload = { configured: true, indices, hot: gainers.slice(0, 6), losers: losers.slice(0, 6), active, watchlist, watchlistSource, stale: false };
+
+  // Cache if we got real data; if empty (quota hit) fall back to stale snapshot
+  if (gainers.length > 0 || losers.length > 0) {
+    cacheSet(DASHBOARD_CACHE_KEY, payload, DASHBOARD_TTL_MS);
+    return res.json(payload);
+  }
+
+  // No fresh data — serve stale snapshot if one exists
+  const stale = cachePeek<object>(DASHBOARD_CACHE_KEY);
+  if (stale) return res.json({ ...stale, stale: true });
+
+  return res.json(payload);
 });
 
 // ─── Quote ───────────────────────────────────────────────────────────────────

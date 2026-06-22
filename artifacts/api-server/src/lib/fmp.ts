@@ -141,6 +141,207 @@ export async function getEarningsCalendar(from: string, to: string): Promise<Ear
 
 export interface IpoEvent { symbol: string; company: string; date: string; priceRange: string | null; exchange: string | null; }
 
+// ─── Company Profile ─────────────────────────────────────────────────────────
+
+export interface CompanyProfile {
+  symbol: string;
+  name: string;
+  description: string;
+  sector: string;
+  industry: string;
+  ceo: string;
+  fullTimeEmployees: string;
+  ipoDate: string;
+  address: string;
+  city: string;
+  state: string;
+  country: string;
+  website: string;
+  exchange: string;
+  marketCap: number;
+  beta: number;
+  price: number;
+  volAvg: number;
+  lastDiv: number;
+  range: string;
+  mktCapFormatted?: string;
+}
+
+export async function getCompanyProfile(symbol: string): Promise<CompanyProfile | null> {
+  const data = await fmp<unknown[]>("profile", { symbol });
+  if (!Array.isArray(data) || !data[0]) return null;
+  const r = data[0] as Record<string, unknown>;
+  return {
+    symbol: String(r.symbol ?? symbol),
+    name: String(r.companyName ?? r.name ?? symbol),
+    description: String(r.description ?? ""),
+    sector: String(r.sector ?? ""),
+    industry: String(r.industry ?? ""),
+    ceo: String(r.ceo ?? ""),
+    fullTimeEmployees: String(r.fullTimeEmployees ?? ""),
+    ipoDate: String(r.ipoDate ?? ""),
+    address: String(r.address ?? ""),
+    city: String(r.city ?? ""),
+    state: String(r.state ?? ""),
+    country: String(r.country ?? ""),
+    website: String(r.website ?? ""),
+    exchange: String(r.exchangeShortName ?? r.exchange ?? ""),
+    marketCap: Number(r.mktCap) || 0,
+    beta: Number(r.beta) || 0,
+    price: Number(r.price) || 0,
+    volAvg: Number(r.volAvg) || 0,
+    lastDiv: Number(r.lastDiv) || 0,
+    range: String(r.range ?? ""),
+  };
+}
+
+// ─── Income Statement ─────────────────────────────────────────────────────────
+
+export interface IncomeStatement {
+  date: string;
+  period: string;
+  revenue: number;
+  grossProfit: number;
+  operatingIncome: number;
+  netIncome: number;
+  eps: number;
+  ebitda: number;
+  grossProfitRatio: number;
+  netIncomeRatio: number;
+}
+
+export async function getIncomeStatements(symbol: string, limit = 4): Promise<IncomeStatement[]> {
+  const data = await fmp<unknown[]>("income-statement", { symbol, limit, period: "annual" });
+  if (!Array.isArray(data)) return [];
+  return data.map((r) => {
+    const o = r as Record<string, unknown>;
+    return {
+      date: String(o.date ?? ""),
+      period: String(o.period ?? ""),
+      revenue: Number(o.revenue) || 0,
+      grossProfit: Number(o.grossProfit) || 0,
+      operatingIncome: Number(o.operatingIncome) || 0,
+      netIncome: Number(o.netIncome) || 0,
+      eps: Number(o.eps) || 0,
+      ebitda: Number(o.ebitda) || 0,
+      grossProfitRatio: Number(o.grossProfitRatio) || 0,
+      netIncomeRatio: Number(o.netIncomeRatio) || 0,
+    };
+  });
+}
+
+// ─── Balance Sheet ───────────────────────────────────────────────────────────
+
+export interface BalanceSheet {
+  date: string;
+  totalAssets: number;
+  totalLiabilities: number;
+  totalEquity: number;
+  cashAndCashEquivalents: number;
+  shortTermInvestments: number;
+  totalDebt: number;
+  netDebt: number;
+  bookValuePerShare: number;
+}
+
+export async function getBalanceSheet(symbol: string): Promise<BalanceSheet | null> {
+  const data = await fmp<unknown[]>("balance-sheet-statement", { symbol, limit: 1 });
+  if (!Array.isArray(data) || !data[0]) return null;
+  const o = data[0] as Record<string, unknown>;
+  return {
+    date: String(o.date ?? ""),
+    totalAssets: Number(o.totalAssets) || 0,
+    totalLiabilities: Number(o.totalLiabilities) || 0,
+    totalEquity: Number(o.totalStockholdersEquity ?? o.totalEquity) || 0,
+    cashAndCashEquivalents: Number(o.cashAndCashEquivalents) || 0,
+    shortTermInvestments: Number(o.shortTermInvestments) || 0,
+    totalDebt: Number(o.totalDebt) || 0,
+    netDebt: Number(o.netDebt) || 0,
+    bookValuePerShare: Number(o.bookValuePerShare) || 0,
+  };
+}
+
+// ─── Cash Flow ───────────────────────────────────────────────────────────────
+
+export interface CashFlowStatement {
+  date: string;
+  operatingCashFlow: number;
+  capitalExpenditure: number;
+  freeCashFlow: number;
+  dividendsPaid: number;
+  stockRepurchase: number;
+}
+
+export async function getCashFlowStatement(symbol: string): Promise<CashFlowStatement | null> {
+  const data = await fmp<unknown[]>("cash-flow-statement", { symbol, limit: 1 });
+  if (!Array.isArray(data) || !data[0]) return null;
+  const o = data[0] as Record<string, unknown>;
+  const opCF = Number(o.operatingCashFlow) || 0;
+  const capex = Math.abs(Number(o.capitalExpenditure) || 0);
+  return {
+    date: String(o.date ?? ""),
+    operatingCashFlow: opCF,
+    capitalExpenditure: capex,
+    freeCashFlow: Number(o.freeCashFlow) || opCF - capex,
+    dividendsPaid: Math.abs(Number(o.dividendsPaid) || 0),
+    stockRepurchase: Math.abs(Number(o.commonStockRepurchased) || 0),
+  };
+}
+
+// ─── Institutional Holders ────────────────────────────────────────────────────
+
+export interface InstitutionalHolder {
+  holder: string;
+  shares: number;
+  change: number;
+  dateReported: string;
+}
+
+export async function getInstitutionalHolders(symbol: string): Promise<InstitutionalHolder[]> {
+  const data = await fmp<unknown[]>("institutional-ownership/list", { symbol });
+  if (!Array.isArray(data)) return [];
+  return data.slice(0, 10).map((r) => {
+    const o = r as Record<string, unknown>;
+    return {
+      holder: String(o.holderName ?? o.holder ?? ""),
+      shares: Number(o.shares) || 0,
+      change: Number(o.change) || 0,
+      dateReported: String(o.dateReported ?? ""),
+    };
+  }).filter((h) => h.holder);
+}
+
+// ─── Analyst Price Targets ────────────────────────────────────────────────────
+
+export interface AnalystConsensus {
+  targetHigh: number;
+  targetLow: number;
+  targetMean: number;
+  targetMedian: number;
+  strongBuy: number;
+  buy: number;
+  hold: number;
+  sell: number;
+  strongSell: number;
+}
+
+export async function getAnalystConsensus(symbol: string): Promise<AnalystConsensus | null> {
+  const data = await fmp<unknown>("price-target-consensus", { symbol });
+  if (!data || typeof data !== "object") return null;
+  const o = data as Record<string, unknown>;
+  return {
+    targetHigh: Number(o.targetHigh) || 0,
+    targetLow: Number(o.targetLow) || 0,
+    targetMean: Number(o.targetMean ?? o.targetConsensus) || 0,
+    targetMedian: Number(o.targetMedian) || 0,
+    strongBuy: Number(o.strongBuy) || 0,
+    buy: Number(o.buy) || 0,
+    hold: Number(o.hold) || 0,
+    sell: Number(o.sell) || 0,
+    strongSell: Number(o.strongSell) || 0,
+  };
+}
+
 export async function getIposCalendar(from: string, to: string): Promise<IpoEvent[]> {
   const data = await fmp<unknown[]>("ipos-calendar", { from, to });
   if (!Array.isArray(data)) return [];

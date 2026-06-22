@@ -86,7 +86,8 @@ export default function DiscoverPage() {
             {data.items.map((item) => {
               const a = item.quote;
               return (
-                <div key={a.symbol} style={card()}>
+                <a key={a.symbol} href={`/asset?ticker=${a.symbol}`} style={{ textDecoration: "none", color: "inherit", display: "block" }}>
+                <div style={{ ...card(), cursor: "pointer" }}>
                   <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 14 }}>
                     <div style={{ width: 44, height: 44, borderRadius: 11, background: "var(--panel2)", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 13, fontWeight: 700, color: "var(--teal)" }}>
                       {a.symbol.slice(0, 2)}
@@ -118,6 +119,7 @@ export default function DiscoverPage() {
                     </div>
                   )}
                 </div>
+                </a>
               );
             })}
           </div>

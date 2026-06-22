@@ -1,7 +1,9 @@
 import { Router } from "express";
 import {
   fmpConfigured, getQuote, getQuotes, getIndexQuotes, getBiggestGainers, getBiggestLosers, getMostActive,
-  getDailyCloses, getEarningsCalendar, getIposCalendar
+  getDailyCloses, getEarningsCalendar, getIposCalendar,
+  getCompanyProfile, getIncomeStatements, getBalanceSheet, getCashFlowStatement,
+  getInstitutionalHolders, getAnalystConsensus,
 } from "../lib/fmp";
 import { getFundamentalScore } from "../lib/scoring";
 import { getUserFromAuthHeader, supabaseConfigured, createSupabaseAdmin } from "../lib/supabase";
@@ -377,6 +379,57 @@ function getSampleResearchData() {
 }
 
 // ─── Stripe checkout ─────────────────────────────────────────────────────────
+// ─── Company Profile ─────────────────────────────────────────────────────────
+router.get("/profile/:ticker", async (req, res) => {
+  const ticker = cleanTicker(req.params.ticker);
+  if (!ticker) return res.status(400).json({ error: "Invalid ticker" });
+  if (!fmpConfigured()) return res.status(503).json({ error: "FMP_API_KEY not configured" });
+  const cacheKey = `profile:${ticker}`;
+  const cached = cacheGet<object>(cacheKey);
+  if (cached) return res.json(cached);
+  const profile = await getCompanyProfile(ticker);
+  if (!profile) return res.status(404).json({ error: "Profile not found" });
+  cacheSet(cacheKey, profile, 60 * 60 * 1000); // 1hr cache
+  return res.json(profile);
+});
+
+// ─── Financials (income + balance + cashflow bundled) ─────────────────────────
+router.get("/financials/:ticker", async (req, res) => {
+  const ticker = cleanTicker(req.params.ticker);
+  if (!ticker) return res.status(400).json({ error: "Invalid ticker" });
+  if (!fmpConfigured()) return res.status(503).json({ error: "FMP_API_KEY not configured" });
+  const cacheKey = `financials:${ticker}`;
+  const cached = cacheGet<object>(cacheKey);
+  if (cached) return res.json(cached);
+  const [income, balance, cashflow] = await Promise.all([
+    getIncomeStatements(ticker, 4),
+    getBalanceSheet(ticker),
+    getCashFlowStatement(ticker),
+  ]);
+  const payload = { income, balance, cashflow };
+  if (income.length > 0 || balance || cashflow) {
+    cacheSet(cacheKey, payload, 60 * 60 * 1000);
+  }
+  return res.json(payload);
+});
+
+// ─── Institutional Holders ────────────────────────────────────────────────────
+router.get("/holders/:ticker", async (req, res) => {
+  const ticker = cleanTicker(req.params.ticker);
+  if (!ticker) return res.status(400).json({ error: "Invalid ticker" });
+  if (!fmpConfigured()) return res.status(503).json({ error: "FMP_API_KEY not configured" });
+  const cacheKey = `holders:${ticker}`;
+  const cached = cacheGet<object>(cacheKey);
+  if (cached) return res.json(cached);
+  const [holders, consensus] = await Promise.all([
+    getInstitutionalHolders(ticker),
+    getAnalystConsensus(ticker),
+  ]);
+  const payload = { holders, consensus };
+  cacheSet(cacheKey, payload, 6 * 60 * 60 * 1000); // 6hr cache
+  return res.json(payload);
+});
+
 // ─── Macro Intelligence ───────────────────────────────────────────────────────
 router.get("/macro", (_req, res) => {
   res.json({

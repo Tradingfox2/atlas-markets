@@ -122,8 +122,12 @@ export default function ReviewsPage() {
                 <div style={{ fontSize: 11, fontWeight: 700, color: "var(--teal)", marginBottom: 5, textTransform: "uppercase", letterSpacing: "0.6px" }}>Inform</div>
                 <p style={{ margin: 0, fontSize: 13, color: "var(--muted)", lineHeight: 1.6 }}>
                   {data.activeTotal > 0 ? <>Breadth among the {data.activeTotal} most-active names: {data.activeAdvancing} advancing, {data.activeTotal - data.activeAdvancing} declining. </> : "Most-active breadth data unavailable. "}
-                  {data.mostActiveLeader && <>Most-active leader: {data.mostActiveLeader.symbol} at ${priceStr(data.mostActiveLeader)} ({pctStr(data.mostActiveLeader.changePct)}). </>}
-                  {data.topGainer && <>Session top gainer: {data.topGainer.symbol} {pctStr(data.topGainer.changePct)}.</>}
+                  {data.mostActiveLeader && (
+                    <>Most-active leader: <a href={`/asset?ticker=${data.mostActiveLeader.symbol}`} style={{ color: "var(--teal)", fontWeight: 600, textDecoration: "none" }}>{data.mostActiveLeader.symbol}</a> at ${priceStr(data.mostActiveLeader)} ({pctStr(data.mostActiveLeader.changePct)}). </>
+                  )}
+                  {data.topGainer && (
+                    <>Session top gainer: <a href={`/asset?ticker=${data.topGainer.symbol}`} style={{ color: "var(--teal2)", fontWeight: 600, textDecoration: "none" }}>{data.topGainer.symbol}</a> {pctStr(data.topGainer.changePct)}.</>
+                  )}
                 </p>
               </div>
             )}

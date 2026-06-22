@@ -115,33 +115,39 @@ export default function CalendarPage() {
           <div style={{ ...card({ padding: 18 }), fontSize: 13, color: "var(--muted)" }}>No earnings or IPO events in this window.</div>
         ) : (
           <div style={card()}>
-            {rows.map((ev, i) => (
-              <div key={`${ev.kind}-${ev.symbol}-${i}`} style={{ display: "flex", alignItems: "center", gap: 14, padding: "13px 18px", borderBottom: i < rows.length - 1 ? "1px solid var(--line)" : "none" }}>
-                <div style={{ width: 52, textAlign: "center", fontSize: 12, fontWeight: 600, color: "var(--muted)", flexShrink: 0 }}>{fmtDate(ev.date)}</div>
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <div style={{ fontWeight: 600, fontSize: 14 }}>
-                    {ev.kind === "ipo" ? ev.company : ev.symbol}
-                    {ev.kind === "ipo" && <span style={{ fontSize: 12, color: "var(--muted)", fontWeight: 400, marginLeft: 8 }}>{ev.symbol}</span>}
-                  </div>
-                  {tier >= 2 && (
-                    <div style={{ fontSize: 12, color: "var(--muted)", marginTop: 2 }}>
-                      {ev.kind === "earnings" ? (
-                        ev.eps != null || ev.rev != null ? (
-                          <>
-                            {ev.eps != null && <>Est. EPS {ev.eps.toFixed(2)}</>}
-                            {ev.eps != null && ev.rev != null && " · "}
-                            {ev.rev != null && <>Est. revenue {fmtRevenue(ev.rev)}</>}
-                          </>
-                        ) : "No analyst estimates available"
-                      ) : (
-                        <>{ev.range ? `Price range ${ev.range}` : "Price range TBD"}{ev.exchange ? ` · ${ev.exchange}` : ""}</>
-                      )}
+            {rows.map((ev, i) => {
+              const linkTicker = ev.symbol && !ev.symbol.startsWith("^") ? ev.symbol : null;
+              const inner = (
+                <div style={{ display: "flex", alignItems: "center", gap: 14, padding: "13px 18px", borderBottom: i < rows.length - 1 ? "1px solid var(--line)" : "none", cursor: linkTicker ? "pointer" : "default" }}>
+                  <div style={{ width: 52, textAlign: "center", fontSize: 12, fontWeight: 600, color: "var(--muted)", flexShrink: 0 }}>{fmtDate(ev.date)}</div>
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ fontWeight: 600, fontSize: 14 }}>
+                      {ev.kind === "ipo" ? ev.company : ev.symbol}
+                      {ev.kind === "ipo" && ev.symbol && <span style={{ fontSize: 12, color: "var(--muted)", fontWeight: 400, marginLeft: 8 }}>{ev.symbol}</span>}
                     </div>
-                  )}
+                    {tier >= 2 && (
+                      <div style={{ fontSize: 12, color: "var(--muted)", marginTop: 2 }}>
+                        {ev.kind === "earnings" ? (
+                          ev.eps != null || ev.rev != null ? (
+                            <>
+                              {ev.eps != null && <>Est. EPS {ev.eps.toFixed(2)}</>}
+                              {ev.eps != null && ev.rev != null && " · "}
+                              {ev.rev != null && <>Est. revenue {fmtRevenue(ev.rev)}</>}
+                            </>
+                          ) : "No analyst estimates available"
+                        ) : (
+                          <>{ev.range ? `Price range ${ev.range}` : "Price range TBD"}{ev.exchange ? ` · ${ev.exchange}` : ""}</>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                  <Pill color={ev.kind === "ipo" ? "purple" : "blue"}>{ev.kind === "ipo" ? "IPO" : "Earnings"}</Pill>
                 </div>
-                <Pill color={ev.kind === "ipo" ? "purple" : "blue"}>{ev.kind === "ipo" ? "IPO" : "Earnings"}</Pill>
-              </div>
-            ))}
+              );
+              return linkTicker
+                ? <a key={`${ev.kind}-${ev.symbol}-${i}`} href={`/asset?ticker=${linkTicker}`} style={{ textDecoration: "none", color: "inherit", display: "block" }}>{inner}</a>
+                : <div key={`${ev.kind}-${ev.symbol}-${i}`}>{inner}</div>;
+            })}
           </div>
         )}
 

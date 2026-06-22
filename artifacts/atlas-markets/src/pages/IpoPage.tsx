@@ -77,32 +77,38 @@ export default function IpoPage() {
           <div style={{ ...card(), fontSize: 13, color: "var(--muted)" }}>No upcoming IPOs in this window.</div>
         ) : (
           <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-            {data.ipos.map((ipo, idx) => (
-              <div key={`${ipo.symbol}-${ipo.date}-${idx}`} style={card()}>
-                <div style={{ display: "flex", alignItems: "flex-start", gap: 16, flexWrap: "wrap" }}>
-                  <div style={{ width: 48, height: 48, borderRadius: 12, background: "var(--panel2)", border: "1px solid var(--line)", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 12, fontWeight: 700, color: "var(--purple)" }}>
-                    {(ipo.symbol || ipo.company).slice(0, 3).toUpperCase()}
-                  </div>
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 4 }}>
-                      <span style={{ fontWeight: 700, fontSize: 15 }}>{ipo.company}</span>
-                      {ipo.symbol && <span style={{ fontSize: 12, color: "var(--muted)" }}>{ipo.symbol}</span>}
-                      <Pill color="purple">Upcoming</Pill>
+            {data.ipos.map((ipo, idx) => {
+              const hasSymbol = Boolean(ipo.symbol?.trim());
+              const inner = (
+                <div style={{ ...card(), cursor: hasSymbol ? "pointer" : "default" }}>
+                  <div style={{ display: "flex", alignItems: "flex-start", gap: 16, flexWrap: "wrap" }}>
+                    <div style={{ width: 48, height: 48, borderRadius: 12, background: "var(--panel2)", border: "1px solid var(--line)", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 12, fontWeight: 700, color: "var(--purple)" }}>
+                      {(ipo.symbol || ipo.company).slice(0, 3).toUpperCase()}
                     </div>
-                    <div style={{ display: "flex", gap: 20, flexWrap: "wrap", fontSize: 13 }}>
-                      <div><span style={{ color: "var(--muted)" }}>Price range </span><span style={{ fontWeight: 600 }}>{ipo.priceRange ?? "TBD"}</span></div>
-                      <div><span style={{ color: "var(--muted)" }}>Exchange </span><span style={{ fontWeight: 600 }}>{ipo.exchange ?? "—"}</span></div>
-                      <div><span style={{ color: "var(--muted)" }}>Date </span><span style={{ fontWeight: 600 }}>{fmtDate(ipo.date)}</span></div>
-                    </div>
-                    {tier >= 2 && (
-                      <div style={{ marginTop: 10, fontSize: 13, color: "var(--muted)", lineHeight: 1.6 }}>
-                        {ipo.company} ({ipo.symbol || "ticker pending"}) is expected to list{ipo.exchange ? ` on ${ipo.exchange}` : ""} on {fmtDate(ipo.date)}{ipo.priceRange ? ` at an indicative price range of ${ipo.priceRange}` : ", with pricing not yet disclosed"}.
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 4 }}>
+                        <span style={{ fontWeight: 700, fontSize: 15 }}>{ipo.company}</span>
+                        {ipo.symbol && <span style={{ fontSize: 12, color: "var(--muted)" }}>{ipo.symbol}</span>}
+                        <Pill color="purple">Upcoming</Pill>
                       </div>
-                    )}
+                      <div style={{ display: "flex", gap: 20, flexWrap: "wrap", fontSize: 13 }}>
+                        <div><span style={{ color: "var(--muted)" }}>Price range </span><span style={{ fontWeight: 600 }}>{ipo.priceRange ?? "TBD"}</span></div>
+                        <div><span style={{ color: "var(--muted)" }}>Exchange </span><span style={{ fontWeight: 600 }}>{ipo.exchange ?? "—"}</span></div>
+                        <div><span style={{ color: "var(--muted)" }}>Date </span><span style={{ fontWeight: 600 }}>{fmtDate(ipo.date)}</span></div>
+                      </div>
+                      {tier >= 2 && (
+                        <div style={{ marginTop: 10, fontSize: 13, color: "var(--muted)", lineHeight: 1.6 }}>
+                          {ipo.company} ({ipo.symbol || "ticker pending"}) is expected to list{ipo.exchange ? ` on ${ipo.exchange}` : ""} on {fmtDate(ipo.date)}{ipo.priceRange ? ` at an indicative price range of ${ipo.priceRange}` : ", with pricing not yet disclosed"}.
+                        </div>
+                      )}
+                    </div>
                   </div>
                 </div>
-              </div>
-            ))}
+              );
+              return hasSymbol
+                ? <a key={`${ipo.symbol}-${ipo.date}-${idx}`} href={`/asset?ticker=${ipo.symbol}`} style={{ textDecoration: "none", color: "inherit", display: "block" }}>{inner}</a>
+                : <div key={`${ipo.symbol}-${ipo.date}-${idx}`}>{inner}</div>;
+            })}
           </div>
         )}
 
